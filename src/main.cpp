@@ -3,6 +3,19 @@
 #include "pros/misc.h"
 #include "pros/motor_group.hpp"
 
+
+
+
+#define STARTX -12
+#define STARTY -59
+#define STARTTHETA 90
+
+// These are the x values for the goals, but also the block dispensers. 
+// should be calibrated
+
+#define LEFTGOALX -47
+
+#define LEFTGOALY 47
 /**
  * A callback function for LLEMU's center button.
  *
@@ -21,41 +34,41 @@ void on_center_button() {
 
 
 // *** our robot configuration ***
-pros::MotorGroup left_motor_group({1}, pros::MotorGears::blue);
-pros::MotorGroup right_motor_group({-2}, pros::MotorGears::blue);
+pros::MotorGroup left_motor_group({1}, pros::MotorGears::green);
+pros::MotorGroup right_motor_group({-2}, pros::MotorGears::green);
 
 // our belt and intake:
 pros::Motor belt(3, pros::v5::MotorGears::green, pros::v5::MotorUnits::degrees);
 pros::Motor intake(4, pros::v5::MotorGears::green, pros::v5::MotorUnits::degrees);
 
-lemlib::Drivetrain drivetrain(&left_motor_group, &right_motor_group, 9.25, 4.01, 360, 2);
+lemlib::Drivetrain drivetrain(&left_motor_group, &right_motor_group, 9.25, 4.01, 200, 8);
 
 pros::Imu imu(10);	
 
 lemlib::OdomSensors sensors(nullptr, nullptr, nullptr, nullptr, &imu);
 
 // lateral PID controller
-lemlib::ControllerSettings lateral_controller(10, // proportional gain (kP)
+lemlib::ControllerSettings lateral_controller(20, // proportional gain (kP)
                                               0, // integral gain (kI)
-                                              3, // derivative gain (kD)
+                                              10, // derivative gain (kD)
                                               3, // anti windup
                                               1, // small error range, in inches
                                               100, // small error range timeout, in milliseconds
                                               3, // large error range, in inches
                                               500, // large error range timeout, in milliseconds
-                                              20 // maximum acceleration (slew)
+                                              3 // maximum acceleration (slew)
 );
 
 // angular PID controller
-lemlib::ControllerSettings angular_controller(2, // proportional gain (kP)
+lemlib::ControllerSettings angular_controller(30, // proportional gain (kP)
                                               0, // integral gain (kI)
-                                              10, // derivative gain (kD)
+                                              100, // derivative gain (kD)
                                               3, // anti windup
                                               1, // small error range, in degrees
                                               100, // small error range timeout, in milliseconds
                                               3, // large error range, in degrees
                                               500, // large error range timeout, in milliseconds
-                                              0 // maximum acceleration (slew)
+                                              10 // maximum acceleration (slew)
 );
 
 
@@ -98,11 +111,29 @@ lemlib::Chassis chassis(drivetrain,
  * to keep execution time for this mode under a few seconds.
  */
 void initialize() {
-	
+	chassis.calibrate();
 	pros::lcd::initialize();
 	pros::lcd::set_text(1, "this is our robot code");
+	chassis.setPose(STARTX, STARTY, STARTTHETA);
+
 
 	pros::lcd::register_btn1_cb(on_center_button);
+
+	pros::Task screenTask([&]() {
+        while (true) {
+            // print robot location to the brain screen
+            pros::lcd::print(0, "X: %f", chassis.getPose().x); // x
+            pros::lcd::print(1, "Y: %f", chassis.getPose().y); // y
+            pros::lcd::print(2, "Theta: %f", chassis.getPose().theta); // heading
+
+			pros::lcd::print(3, "left wheel: %f", left_motor_group.get_position());
+			pros::lcd::print(4, "right wheel: %f", right_motor_group.get_position());
+            // log position telemetry
+            lemlib::telemetrySink()->info("Chassis pose: {}", chassis.getPose());
+            // delay to save resources
+            pros::delay(50);
+        }
+    });
 }
 
 /**
@@ -134,7 +165,34 @@ void competition_initialize() {}
  * will be stopped. Re-enabling the robot will restart the task, not re-start it
  * from where it left off.
  */
-void autonomous() {}
+
+// our starting spot: as viewed from the side of the arena right of your side
+
+
+
+/* more variable templates if we need it.
+#define STARTX -46
+#define STARTY -6.5
+#define STARTTHETA 90
+
+#define STARTX -46
+#define STARTY -6.5
+#define STARTTHETA 90
+*/ 
+
+void autonomous() {
+    chassis.setPose(STARTX, STARTY, STARTTHETA);
+    chassis.moveToPoint(-24, -50, 4000);
+	while (chassis.isInMotion()){
+		pros::delay(10);
+	}
+	chassis.moveToPoint(LEFTGOALX, -48, 4000);
+
+
+}
+    // for pid tuning, later 
+// chassis.turnToHeading(90, 100000);
+
 
 /**
  * Runs the operator control code. This function will be started in its own task
@@ -158,12 +216,13 @@ void opcontrol() {
 		
 		
 		if (controller.get_digital(pros::E_CONTROLLER_DIGITAL_L1)) {
-			belt.move(50);
-			//intake belt
+			belt.move(-130);
+			//outtake belt
+			
 		}
 		else if	(controller.get_digital(pros::E_CONTROLLER_DIGITAL_R1)) {
-			belt.move(-50);
-			//outtake belt
+			belt.move(130);
+			//intake belt
 		}
 		else{
 			belt.brake();
